@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 380" width="920" height="380" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif">
+  <rect width="920" height="380" rx="12" fill="#0d1117" stroke="#30363d"/>
+  <text x="28" y="34" fill="#e6edf3" font-size="18" font-weight="700">On-Silicon Prequential Proof: INT4 vs Persistence Baseline (v1.0.0)</text>
+  <text x="28" y="54" fill="#8b949e" font-size="12">Clean cold-start wave stream on physical ATmega32U4 (predict BEFORE train on every unseen step; full r1/r2 rollback)</text>
+
+  <!-- Grid -->
+  <line x1="72" y1="84" x2="72" y2="294" stroke="#30363d"/>
+  <line x1="72" y1="294" x2="862" y2="294" stroke="#30363d"/>
+  <line x1="72" y1="126" x2="862" y2="126" stroke="#21262d" stroke-dasharray="3,3"/>
+  <line x1="72" y1="168" x2="862" y2="168" stroke="#21262d" stroke-dasharray="3,3"/>
+  <line x1="72" y1="210" x2="862" y2="210" stroke="#21262d" stroke-dasharray="3,3"/>
+  <line x1="72" y1="252" x2="862" y2="252" stroke="#21262d" stroke-dasharray="3,3"/>
+  <text x="64" y="88" fill="#8b949e" font-size="10" text-anchor="end">500</text>
+  <text x="64" y="130" fill="#8b949e" font-size="10" text-anchor="end">400</text>
+  <text x="64" y="172" fill="#8b949e" font-size="10" text-anchor="end">300</text>
+  <text x="64" y="214" fill="#8b949e" font-size="10" text-anchor="end">200</text>
+  <text x="64" y="256" fill="#8b949e" font-size="10" text-anchor="end">100</text>
+  <text x="64" y="298" fill="#8b949e" font-size="10" text-anchor="end">0</text>
+  <text x="22" y="189" fill="#8b949e" font-size="11" transform="rotate(-90 22,189)" text-anchor="middle">16x EMA Error (Lower is Better)</text>
+
+  <!-- Crossover marker at step 40 -->
+  <line x1="299" y1="84" x2="299" y2="294" stroke="#a371f7" stroke-dasharray="4,3"/>
+  <text x="305" y="100" fill="#a371f7" font-size="10">Step 40: INT4 beats persist16 (169 &lt; 179)</text>
+
+  <!-- persist16: (0,188),(20,182),(40,179),(60,180),(80,180),(100,180),(120,180),(139,179) -->
+  <polyline fill="none" stroke="#f78166" stroke-width="2.2" stroke-dasharray="6,4"
+    points="72.0,215.0 185.7,217.6 299.3,218.8 413.0,218.4 526.7,218.4 640.3,218.4 754.0,218.4 862.0,218.8"/>
+
+  <!-- ema16: (0,452),(20,306),(40,169),(60,125),(80,116),(100,92),(120,93),(139,79) -->
+  <polyline fill="none" stroke="#3fb950" stroke-width="3"
+    points="72.0,104.2 185.7,165.5 299.3,223.0 413.0,241.5 526.7,245.3 640.3,255.4 754.0,254.9 862.0,260.8"/>
+  <circle cx="72.0" cy="104.2" r="4" fill="#3fb950"/>
+  <circle cx="185.7" cy="165.5" r="4" fill="#3fb950"/>
+  <circle cx="299.3" cy="223.0" r="4" fill="#3fb950"/>
+  <circle cx="413.0" cy="241.5" r="4" fill="#3fb950"/>
+  <circle cx="526.7" cy="245.3" r="4" fill="#3fb950"/>
+  <circle cx="640.3" cy="255.4" r="4" fill="#3fb950"/>
+  <circle cx="754.0" cy="254.9" r="4" fill="#3fb950"/>
+  <circle cx="862.0" cy="260.8" r="4.5" fill="#3fb950"/>
+
+  <!-- X-axis labels -->
+  <text x="72" y="312" fill="#8b949e" font-size="10" text-anchor="middle">0</text>
+  <text x="186" y="312" fill="#8b949e" font-size="10" text-anchor="middle">20</text>
+  <text x="299" y="312" fill="#8b949e" font-size="10" text-anchor="middle">40</text>
+  <text x="413" y="312" fill="#8b949e" font-size="10" text-anchor="middle">60</text>
+  <text x="527" y="312" fill="#8b949e" font-size="10" text-anchor="middle">80</text>
+  <text x="640" y="312" fill="#8b949e" font-size="10" text-anchor="middle">100</text>
+  <text x="754" y="312" fill="#8b949e" font-size="10" text-anchor="middle">120</text>
+  <text x="862" y="312" fill="#8b949e" font-size="10" text-anchor="middle">139</text>
+
+  <!-- Legend -->
+  <rect x="596" y="120" width="262" height="52" rx="6" fill="#161b22" stroke="#30363d"/>
+  <line x1="608" y1="138" x2="630" y2="138" stroke="#3fb950" stroke-width="3"/>
+  <text x="638" y="142" fill="#e6edf3" font-size="11">INT4 On-Chip (452 -&gt; 79, -55.9%)</text>
+  <line x1="608" y1="158" x2="630" y2="158" stroke="#f78166" stroke-width="2.2" stroke-dasharray="6,4"/>
+  <text x="638" y="162" fill="#8b949e" font-size="11">Repeat-Last Baseline (~179-188)</text>
+
+  <!-- Footer stats -->
+  <text x="72" y="340" fill="#58a6ff" font-size="11">Disjoint held-out AutoTune + full r1/r2 rollback | final: ema16=79 (best16=74) vs persist16=179, zero16=441</text>
+  <text x="72" y="360" fill="#3fb950" font-size="11">Physical WDT Reboot Proof: active VM (s0=01@2,3), 4 unseen vmrun pairs, and sensor min/max scale all survived</text>
+</svg>
