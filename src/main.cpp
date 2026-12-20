@@ -13,6 +13,9 @@
 #include "nn_int4.h"
 #include "micro_vm.h"
 #include "eeprom_ab.h"
+#ifdef PRISM_BINARY_CONSOLE
+#include "console_binary.h"
+#endif
 #include <avr/interrupt.h>
 #include <avr/pgmspace.h>
 #include <avr/wdt.h>
@@ -154,6 +157,29 @@ void autoStep() {
   eepromAutoSaveIfBetter(nativeSeconds());
 }
 
+#ifndef PRISM_NO_CONSOLE
+uint16_t feedSample(const int8_t* x, const int8_t* y) {
+  uint16_t ep = 0, ez = 0;
+  for (uint8_t i = 0; i < NnOut; ++i) {
+    int16_t dp = static_cast<int16_t>(y[i]) - x[i], dz = y[i];
+    ep += static_cast<uint16_t>(dp < 0 ? -dp : dp); ez += static_cast<uint16_t>(dz < 0 ? -dz : dz);
+  }
+  ep = static_cast<uint16_t>(ep * 4U); ez = static_cast<uint16_t>(ez * 4U);
+  if (nn.steps == 0) { persist16 = ep; zero16 = ez; }
+  else {
+    persist16 = static_cast<uint16_t>(static_cast<int32_t>(persist16) + ((static_cast<int32_t>(ep) - persist16) >> 4));
+    zero16 = static_cast<uint16_t>(static_cast<int32_t>(zero16) + ((static_cast<int32_t>(ez) - zero16) >> 4));
+  }
+  int8_t yp[NnOut];
+  uint16_t err = nnOnlineStep(x, y, yp);
+  if (nn.drift) { ++nn.driftCnt; nnAutoTune(); nn.best16 = nn.ema16; nn.drift = 0; }
+  else if ((nn.steps & 31UL) == 0) nnAutoTune();
+  return err;
+}
+
+#endif
+
+#if !defined(PRISM_BINARY_CONSOLE) && !defined(PRISM_NO_CONSOLE)
 // ---------------------------------------------------------------- console helpers
 void kv(PGM_P key, int32_t v) { usbWriteP(key); usbWriteInt32(v); }
 void nl() { usbWriteByte('\r'); usbWriteByte('\n'); }
@@ -204,10 +230,10 @@ uint8_t nTrain, nVal;
 void doBench() {
   nnSaveState();  // saves weights, biases, mask, AND r1/r2 into static snapshot (zero stack)
   uint16_t sEma = nn.ema16, sBest = nn.best16;
-  uint16_t sGr = nn.growCnt, sPr = nn.pruneCnt, sRb = nn.rbCnt, sSp = nn.sparseCnt;
   uint32_t sEma256 = nn.ema256, sSteps = nn.steps, sRng = nn.rng;
-  uint8_t sRc = nn.replayCnt, sRec = nn.recencyIdx, sHcap = nn.hidCap, sRcap = nn.replayCap;
-  uint8_t sBs = nn.budgetShifts, sLr = nn.lrThresh, sSt = nn.sparseTol, sDr = nn.drift;
+  const uint8_t sDr = nn.drift;
+  uint8_t util[NnHid];
+  memcpy(util, nn.hUtil, sizeof(util));
   uint8_t actAtBench = nnCountActive();
   int8_t x[NnIn] = {10, -20, 30, -5, 7, 0}, h[NnHid], y[NnOut], t[NnOut] = {5, -5, 10, 0};
 
@@ -234,27 +260,16 @@ void doBench() {
   for (uint8_t i = 0; i < 64; ++i) vmExec(code, 5, i, 3);
   uint32_t vm = nativeMicros() - t0;
   t0 = nativeMicros();
-  readSensors();
+  (void)adcReadTempRaw(); (void)adcReadBandgapRaw();
+  (void)adcReadPinRaw(7); (void)adcReadPinRaw(6);
   uint32_t adc = nativeMicros() - t0;
 
-  // Restore full state (including r1/r2) BEFORE timing nnAutoTune on the untouched live replay buffer.
+  // Restore all mutations from nnOnlineStep(..., false). Autotune uses the
+  // same snapshot and cannot be timed on live state without changing it.
   nnRestoreState();
   nn.ema16 = sEma; nn.ema256 = sEma256; nn.best16 = sBest; nn.steps = sSteps; nn.rng = sRng;
-  nn.replayCnt = sRc; nn.recencyIdx = sRec; nn.hidCap = sHcap; nn.replayCap = sRcap;
-  nn.budgetShifts = sBs; nn.lrThresh = sLr; nn.sparseTol = sSt; nn.drift = sDr;
-  nn.growCnt = sGr; nn.pruneCnt = sPr; nn.rbCnt = sRb; nn.sparseCnt = sSp;
-
-  // 3. Measure nnAutoTune on the real live replay buffer, then restore via saved export+meta.
-  uint8_t savedExp[NnExportBytes];
-  nnExport(savedExp);
-  t0 = nativeMicros();
-  nnAutoTune();
-  uint32_t tune = nativeMicros() - t0;
-  for (uint8_t i = 0; i < NnExportBytes; ++i) nnImportByte(i, savedExp[i]);
-  nn.ema16 = sEma; nn.ema256 = sEma256; nn.best16 = sBest; nn.steps = sSteps; nn.rng = sRng;
-  nn.replayCnt = sRc; nn.recencyIdx = sRec; nn.hidCap = sHcap; nn.replayCap = sRcap;
-  nn.budgetShifts = sBs; nn.lrThresh = sLr; nn.sparseTol = sSt; nn.drift = sDr;
-  nn.growCnt = sGr; nn.pruneCnt = sPr; nn.rbCnt = sRb; nn.sparseCnt = sSp;
+  nn.drift = sDr;
+  memcpy(nn.hUtil, util, sizeof(util));
   usbWriteP(PSTR("BENCH act=")); usbWriteUint32(actAtBench);
   usbWriteP(PSTR(" dot256_c_us=")); usbWriteUint32(dotC);
   usbWriteP(PSTR(" dot256_asm_us=")); usbWriteUint32(dotA);
@@ -263,7 +278,7 @@ void doBench() {
   usbWriteP(PSTR(" online16_us=")); usbWriteUint32(online);
   usbWriteP(PSTR(" vm64_us=")); usbWriteUint32(vm);
   usbWriteP(PSTR(" adc4_us=")); usbWriteUint32(adc);
-  usbWriteP(PSTR(" autotune_us=")); usbWriteUint32(tune);
+  usbWriteP(PSTR(" autotune_us=0 autotune_skipped=1"));
   usbWriteP(PSTR(" stack_free=")); usbWriteUint32(runtimeStackReserve()); nl();
 }
 
@@ -332,24 +347,11 @@ void handle(const char* c) {
   }
   else if (!strncmp_P(c, PSTR("feed "), 5)) {
     if (autoRun) { usbWriteLnP(PSTR("ERR set auto 0 first")); return; }
-    const char* p = c + 5; int16_t a[10]; int8_t x[NnIn], y[NnOut], yp[NnOut];
+    const char* p = c + 5; int16_t a[10]; int8_t x[NnIn], y[NnOut];
     for (uint8_t i = 0; i < 10; ++i) if (!parseInt(p, a[i])) { usbWriteLnP(PSTR("ERR feed")); return; }
     for (uint8_t i = 0; i < NnIn; ++i) x[i] = a[i] > 127 ? 127 : (a[i] < -127 ? -127 : static_cast<int8_t>(a[i]));
     for (uint8_t i = 0; i < NnOut; ++i) y[i] = a[NnIn + i] > 127 ? 127 : (a[NnIn + i] < -127 ? -127 : static_cast<int8_t>(a[NnIn + i]));
-    uint16_t ep = 0, ez = 0;
-    for (uint8_t i = 0; i < NnOut; ++i) {
-      int16_t dp = static_cast<int16_t>(y[i]) - x[i], dz = y[i];
-      ep += static_cast<uint16_t>(dp < 0 ? -dp : dp); ez += static_cast<uint16_t>(dz < 0 ? -dz : dz);
-    }
-    ep = static_cast<uint16_t>(ep * 4U); ez = static_cast<uint16_t>(ez * 4U);
-    if (nn.steps == 0) { persist16 = ep; zero16 = ez; }
-    else {
-      persist16 = static_cast<uint16_t>(static_cast<int32_t>(persist16) + ((static_cast<int32_t>(ep) - persist16) >> 4));
-      zero16 = static_cast<uint16_t>(static_cast<int32_t>(zero16) + ((static_cast<int32_t>(ez) - zero16) >> 4));
-    }
-    uint16_t err = nnOnlineStep(x, y, yp);
-    if (nn.drift) { ++nn.driftCnt; nnAutoTune(); nn.best16 = nn.ema16; nn.drift = 0; }
-    else if ((nn.steps & 31UL) == 0) nnAutoTune();
+    uint16_t err = feedSample(x, y);
     kv(PSTR("FEED err="), err); kv(PSTR(" ema16="), nn.ema16); kv(PSTR(" persist16="), persist16); nl();
   }
   else if (!strcmp_P(c, PSTR("nn_tune"))) { nnAutoTune(); usbWriteLnP(PSTR("OK nn_tune")); }
@@ -435,6 +437,56 @@ void handle(const char* c) {
   }
   else usbWriteLnP(PSTR("ERR unknown"));
 }
+#elif defined(PRISM_BINARY_CONSOLE)
+using namespace binaryConsole;
+
+void reply(uint8_t op, uint8_t status, const uint8_t* payload = nullptr, uint8_t n = 0) {
+  usbWriteByte(Reply);
+  uint16_t crc = 0xFFFF;
+  auto send = [&](uint8_t x) { usbWriteByte(x); crc = metalCrc16(crc, x); };
+  send(op); send(status); send(n);
+  for (uint8_t i = 0; i < n; ++i) send(payload[i]);
+  usbWriteByte(static_cast<uint8_t>(crc)); usbWriteByte(static_cast<uint8_t>(crc >> 8));
+  usbFlush();
+}
+
+void put16(uint8_t* out, uint16_t v) {
+  out[0] = static_cast<uint8_t>(v); out[1] = static_cast<uint8_t>(v >> 8);
+}
+
+void binaryHandle(uint8_t op, const uint8_t* data, uint8_t len) {
+  uint8_t out[10];
+  if (op == Version && len == 0) { out[0] = 1; reply(op, Ok, out, 1); return; }
+  if (op == Status && len == 0) {
+    out[0] = autoRun; out[1] = nnCountActive();
+    for (uint8_t i = 0; i < 4; ++i) out[2 + i] = static_cast<uint8_t>(nn.steps >> (8 * i));
+    put16(out + 6, nn.ema16); put16(out + 8, persist16);
+    reply(op, Ok, out, 10); return;
+  }
+  if (op == Auto && len == 1 && data[0] <= 1) {
+    autoRun = data[0]; havePrev = false; reply(op, Ok); return;
+  }
+  if ((op == Predict && len == NnIn) || (op == Feed && len == NnIn + NnOut)) {
+    int8_t values[NnIn + NnOut];
+    for (uint8_t i = 0; i < len; ++i) {
+      const int16_t x = data[i] < 128 ? data[i] : static_cast<int16_t>(data[i]) - 256;
+      values[i] = x < -127 ? -127 : static_cast<int8_t>(x);
+    }
+    if (op == Predict) {
+      int8_t h[NnHid], y[NnOut];
+      nnForward(values, h, y, false);
+      for (uint8_t i = 0; i < NnOut; ++i) out[i] = static_cast<uint8_t>(y[i]);
+      reply(op, Ok, out, NnOut);
+    } else if (autoRun) reply(op, AutoRunning);
+    else {
+      put16(out, feedSample(values, values + NnIn)); put16(out + 2, nn.ema16);
+      put16(out + 4, persist16); reply(op, Ok, out, 6);
+    }
+    return;
+  }
+  reply(op, op >= Version && op <= Feed ? BadArguments : UnknownOpcode);
+}
+#endif
 }  // namespace
 
 int main(void) {
@@ -442,13 +494,22 @@ int main(void) {
   nnReset(16);
   eepLoadedAtBoot = eepromLoad();
   usbInit(); sei(); wdt_enable(WDTO_8S);
+#if defined(PRISM_BINARY_CONSOLE)
+  binaryConsole::Parser parser;
+#elif !defined(PRISM_NO_CONSOLE)
   char line[164]; uint8_t len = 0;
+#endif
   for (;;) {
     nativeTimerPoll();
     if (autoRun) {
       uint32_t now = nativeMicros();
       if (now - lastLoopUs >= 100000UL) { lastLoopUs = now; autoStep(); }
     }
+#if defined(PRISM_BINARY_CONSOLE)
+    int16_t ch = usbReadByte();
+    if (ch >= 0) parser.feed(static_cast<uint8_t>(ch), nativeMicros(), metalCrc16, binaryHandle,
+        [](uint8_t op, uint8_t status) { reply(op, status); });
+#elif !defined(PRISM_NO_CONSOLE)
     int16_t ch = usbReadByte();
     if (ch >= 0) {
       if (ch == '\n') {
@@ -460,6 +521,7 @@ int main(void) {
         usbFlush(); len = 0;
       } else if (ch != '\r' && len < 160) line[len++] = static_cast<char>(ch);
     }
+#endif
     runtimeServiceWdt();
   }
 }

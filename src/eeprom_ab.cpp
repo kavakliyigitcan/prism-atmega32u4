@@ -27,7 +27,7 @@ bool validate(uint8_t slot, uint16_t& gen) {
   if (nativeEepRead(base) != Magic || nativeEepRead(base + 1) != Version) return false;
   uint16_t crc = 0xFFFF, off = base + 1;
   auto get = [&]() -> uint8_t { uint8_t b = nativeEepRead(off++); crc = metalCrc16(crc, b); return b; };
-  get();
+  (void)get();  // Include the checked version in the CRC and advance to the generation.
   uint16_t g = get(); g |= static_cast<uint16_t>(get()) << 8;
   uint16_t len = get(); len |= static_cast<uint16_t>(get()) << 8;
   if (len != PayloadLen || len > MaxPayload) return false;

@@ -109,6 +109,8 @@ bool vmValidate(const uint8_t* code, uint8_t len, uint8_t selfSlot) {
 bool vmForge(const VmExample* train, uint8_t nTrain, const VmExample* val, uint8_t nVal,
              uint8_t* code, uint8_t& len, uint16_t& tried, uint8_t trainTol) {
   Search s = {train, nTrain, val, nVal, trainTol, 0};
+  tried = 0;
+  if (!nTrain || !nVal) return false;
   uint8_t c[3];
   bool found = false;
   // 1..3 plain opcodes (0x01..0x10), shortest first.
@@ -121,21 +123,40 @@ bool vmForge(const VmExample* train, uint8_t nTrain, const VmExample* val, uint8
       c[0] = a; c[1] = b;
       if (tryCandidate(s, c, 2)) { len = 2; found = true; }
     }
-  // ADD_IMM k (0x16 k), alone or next to one plain opcode.
+  // The first exact validation example determines ADD_IMM's unsigned byte
+  // when it is the last instruction, including wraparound. Keep candidate
+  // order for ties and verify every remaining candidate on the full split.
   uint8_t d[3];
-  for (uint16_t k = 0; k < 256 && !found; ++k) {
-    d[0] = 0x16; d[1] = static_cast<uint8_t>(k);
+  const VmExample& anchor = val[0];
+  auto offsetFrom = [&](int16_t start) -> uint16_t {
+    return static_cast<uint16_t>(static_cast<uint16_t>(anchor.y) - static_cast<uint16_t>(start));
+  };
+  const uint16_t lone = offsetFrom(anchor.a);
+  if (!found && lone <= 255U) {
+    d[0] = 0x16; d[1] = static_cast<uint8_t>(lone);
     if (tryCandidate(s, d, 2)) { memcpy(c, d, 2); len = 2; found = true; }
-    runtimeServiceWdt();
   }
-  for (uint16_t k = 0; k < 256 && !found; ++k) {
-    for (uint8_t a = 1; a <= 0x10 && !found; ++a) {
-      d[0] = 0x16; d[1] = static_cast<uint8_t>(k); d[2] = a;
-      if (tryCandidate(s, d, 3)) { memcpy(c, d, 3); len = 3; found = true; break; }
-      d[0] = a; d[1] = 0x16; d[2] = static_cast<uint8_t>(k);
-      if (tryCandidate(s, d, 3)) { memcpy(c, d, 3); len = 3; found = true; break; }
+  if (!found) {
+    uint8_t suffixOffset[16];
+    uint16_t suffixMask = 0;
+    for (uint8_t a = 1; a <= 0x10; ++a) {
+      const VmResult r = vmExec(&a, 1, anchor.a, anchor.b);
+      const uint16_t k = offsetFrom(r.r0);
+      if (r.fault == VM_OK && k <= 255U) {
+        suffixOffset[a - 1] = static_cast<uint8_t>(k);
+        suffixMask |= static_cast<uint16_t>(1U << (a - 1));
+      }
     }
-    runtimeServiceWdt();
+    for (uint16_t k = 0; k < 256 && !found; ++k) {
+      for (uint8_t a = 1; a <= 0x10 && !found; ++a) {
+        d[0] = 0x16; d[1] = static_cast<uint8_t>(k); d[2] = a;
+        if (tryCandidate(s, d, 3)) { memcpy(c, d, 3); len = 3; found = true; break; }
+        if (!(suffixMask & static_cast<uint16_t>(1U << (a - 1))) || suffixOffset[a - 1] != k) continue;
+        d[0] = a; d[1] = 0x16; d[2] = static_cast<uint8_t>(k);
+        if (tryCandidate(s, d, 3)) { memcpy(c, d, 3); len = 3; found = true; }
+      }
+      runtimeServiceWdt();
+    }
   }
   for (uint8_t a = 1; a <= 0x10 && !found; ++a) {
     for (uint8_t b = 1; b <= 0x10 && !found; ++b)

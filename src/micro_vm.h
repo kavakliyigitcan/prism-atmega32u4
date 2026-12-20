@@ -13,8 +13,8 @@ extern VmMod vmMods[VmMaxMods];
 
 VmResult vmExec(const uint8_t* code, uint8_t len, int16_t a, int16_t b);
 bool vmValidate(const uint8_t* code, uint8_t len, uint8_t selfSlot);
-// Exhaustive search over programs of up to 3 opcodes (and ADD_IMM forms). A candidate is accepted only if it
-// matches all training AND all held-out examples exactly. `tried` counts evaluated candidates.
+// Searches a bounded 1–3 opcode grammar. Training allows trainTol; validation must match exactly.
+// Both sets must be nonempty. tried counts candidates evaluated after exact pruning.
 bool vmForge(const VmExample* train, uint8_t nTrain, const VmExample* val, uint8_t nVal,
              uint8_t* code, uint8_t& len, uint16_t& tried, uint8_t trainTol = 0);
 bool vmInstall(const uint8_t* code, uint8_t len, uint8_t& slot, uint8_t ch0 = 0, uint8_t ch1 = 1);

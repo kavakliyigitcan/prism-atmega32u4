@@ -257,7 +257,7 @@ void nnSaveState() { saveBest(); }
 void nnRestoreState() { restoreBest(); }
 
 // Strict disjoint split: train candidates ONLY on [0, trEnd), evaluate ONLY on held-out [trEnd, valEnd).
-// Full state (including r1/r2 gradient residue) is rolled back on any regression.
+// Rejected candidates restore model parameters and r1/r2 gradient residue.
 // Budget arbitration runs AFTER candidate evaluation so trEnd/valEnd stay identical for base and candidate.
 void nnAutoTune() {
   if (nn.replayCnt < 6) return;
@@ -284,6 +284,7 @@ void nnAutoTune() {
 
   uint16_t growThresh = static_cast<uint16_t>(valCnt) * 6U;
   if (base > growThresh && nnCountActive() <= nn.hidCap - 2) {
+    const uint32_t rngBeforeGrow = nn.rng;
     uint8_t added = 0;
     for (uint8_t h = 0; h < nn.hidCap && added < 2; ++h) {
       if (!isActive(h)) { initNeuron(h); nn.activeMask |= (1UL << h); ++added; }
@@ -291,7 +292,7 @@ void nnAutoTune() {
     trainSlice(0, trEnd, 8);
     cand = evalSlice(trEnd, valEnd, false);
     if (cand < base) { base = cand; if (nn.growCnt < 65000U) ++nn.growCnt; saveBest(); }
-    else { restoreBest(); if (nn.rbCnt < 65000U) ++nn.rbCnt; }
+    else { restoreBest(); nn.rng = rngBeforeGrow; if (nn.rbCnt < 65000U) ++nn.rbCnt; }
   }
 
   for (uint8_t h = 0; h < NnHid && nnCountActive() > 4; ++h) {

@@ -1,0 +1,32 @@
+name: Verify PRISM
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Check out the exact commit
+        run: |
+          git init .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags origin "${GITHUB_SHA}"
+          git checkout --detach FETCH_HEAD
+      - name: Run host regression tests
+        run: |
+          bash tests/check_learning.sh
+          bash tests/check_forge.sh
+          python3 tools/test_console.py
+      - name: Install AVR compiler
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get install -y gcc-avr binutils-avr avr-libc
+      - name: Build and compare console profiles
+        run: |
+          make -j2
+          make -j2 CONSOLE=binary
+          make -j2 compare-console
